@@ -30,7 +30,7 @@ function host(overrides: Partial<SourceContextDeps> = {}) {
   store.saveSettings(settings)
   const board = new HealthBoard()
   const sources = new SourceRegistry(() => store.settings(), board)
-  const deployment = testDeployment()
+  const deployment = overrides.deployment ?? testDeployment()
   sources.register(feishuKind); sources.register(githubKind)
   const assessor: Assessor = { request: vi.fn(async () => {}) }
   const executor: Executor = { start: vi.fn(async () => {}), deliver: vi.fn(async () => {}), stop: vi.fn(async () => {}) }
@@ -400,14 +400,19 @@ describe('github source', () => {
     expect(ciSummary({ ...failing, checks: [check('unit', 'completed', 'success')] }, 'PR #9',
       read)).toMatch(/^CI passed 1\/1 on PR #9 at abc1234/)
   })
-  it('binds a PR to the unique live ticket on its branch and ends tickets when the PR closes', async () => {
-    const h = host()
+  it.each(['acme/widgets', 'agent-bot/widgets'])('binds a PR from %s and ends the ticket when the PR closes upstream', async pushRepository => {
+    const h = host({ deployment: testDeployment({ pushRepository }) })
     const decisionId = 'd'
     const request = feishuTrigger({ message_id: 'om_1', chat_id: 'oc_1', chat_type: 'group', sender_id: MEMBER, sender_type: 'user', content: '@bot 修一下标题', create_time: '1', mentions: [{ id: 'ou_bot' }] }, 'ou_bot', 'cli_bot')!
     h.store.triggers.save(request)
     h.store.tickets.save({ id: 't1', title: 'one', decisionId, mandate: { strength: 'explicit', policyVersion: '', basis: { via: 'listed' }, actor: { source: 'feishu', id: MEMBER }, scope: '' }, channels: [{ source: 'feishu', thread: 'feishu:oc_1', address: { chatId: 'oc_1', messageId: 'om_1' } }], assignments: [{ id: 'a', state: 'running', createdAt: '' }], inputs: [], undelivered: [], createdAt: '', updatedAt: '', execution: execution('one'), origin: { triggerId: request.id, triggerIds: [request.id] } })
-    const agentsPull = (number: number): Pull => ({ ...openPull(number), user: { login: 'agent-bot' }, head: { sha: 'abc',
-      ref: 'agent/one', repo: { full_name: 'acme/widgets' } } })
+    const agentsPull = (number: number, repo = pushRepository): Pull => ({ ...openPull(number), user: { login: 'agent-bot' }, head: { sha: 'abc',
+      ref: 'agent/one', repo: { full_name: repo } } })
+    // Even with the right author and branch, a PR from any other head repository is not owned by the ticket.
+    const other = agentsPull(8, pushRepository === 'acme/widgets' ? 'elsewhere/widgets' : 'acme/widgets')
+    await observePull(h, other)
+    expect(claimPull(h, 't1', other)).toMatch(/does not belong/)
+    expect(h.store.threads.get('github:8')?.subscriptions ?? []).toEqual([])
     await observePull(h, agentsPull(9))
     expect(pullOf(h.store.tickets.get('t1')!)).toBe(9)
     expect(h.store.threads.get('github:9')?.subscriptions).toEqual(['t1'])
@@ -1023,7 +1028,7 @@ it('reports GitHub as failing only after the configured number of consecutive fa
   expect(pollFailure(1, 3, eof)).toBeUndefined()
   expect(pollFailure(2, 3, eof)).toBeUndefined()
   expect(pollFailure(3, 3, eof)).toEqual({ state: 'error', detail: '3 consecutive failed polls; last: Error: Get "https://api.github.com/x": EOF', code: 'pollFailures', values: { count: '3', error: 'Error: Get "https://api.github.com/x": EOF' } })
-  expect(githubKind.schema.parse({})).toEqual({ repository: '', cli: '', pollSeconds: 60, failuresBeforeError: 3, observeIssues: false,
+  expect(githubKind.schema.parse({})).toEqual({ repository: '', pushRepository: '', cli: '', pollSeconds: 60, failuresBeforeError: 3, observeIssues: false,
     observePulls: false, observeComments: false, observeCi: false })
 })
 describe('feishu event consumer', () => {

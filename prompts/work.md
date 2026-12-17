@@ -35,6 +35,11 @@ Report a real blocker internally with evidence, attempted remedies and the speci
 A code change without a PR is not ready unless the assignment explicitly requests a different deliverable.
 An incomplete draft is blocked, even if some tests pass; state the draft PR number, concrete blocker and remaining work.
 Verify an existing PR's author, head branch and remote before updating it or opening a separate PR.
+When DSH_SUPERAGENT_GITHUB_PUSH_REPOSITORY differs from DSH_SUPERAGENT_GITHUB_REPOSITORY, fetch base code and read or discuss PRs in the watched repository.
+Push changes only to the configured push repository: use its HTTPS URL or verify the push URL of the remote first.
+For a new PR, push the ticket branch there, then run gh pr create --repo <watched repository> --head <push repository owner>:<ticket branch> --base <watched base branch>.
+In this fork workflow, inspect an existing source PR with gh pr view <number> --repo <watched repository> --json headRefName,headRepository,headRepositoryOwner.
+Verify its head repository matches DSH_SUPERAGENT_GITHUB_PUSH_REPOSITORY before updating its exact head branch. If the head is elsewhere, do not push to it; report the limitation if the request requires updating that PR.
 Do not delete ticket directories or rewrite unrelated branches.
 Review changes and run relevant checks.
 A long command goes on as a background job: keep working, or end your turn, as the job's end wakes you with its result; do not poll it, and do not report ready while a job whose result you need runs. Jobs you leave running after a ready, blocked or failed report or a question, such as a server for a person to try, keep running until the assignment ends, without waking you.
